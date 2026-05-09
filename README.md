@@ -1,6 +1,6 @@
 # reTerminal E1002 ESPHome Dashboard
 
-Battery-powered ESPHome dashboard for the Seeed reTerminal E1002 color e-paper model. The first version is a single-page dashboard based on the supplied mockup: weather, shop orders, home metrics, and a footer quote.
+Battery-powered ESPHome dashboard for the Seeed reTerminal E1002 color e-paper model.
 
 ## Current Status
 
