@@ -1,0 +1,433 @@
+substitutions:
+  name: reterminal-e1002-dashboard
+  friendly_name: reTerminal E1002 Dashboard
+
+  epaper_model: Seeed-reTerminal-E1002
+  spi_clk_pin: GPIO7
+  spi_mosi_pin: GPIO9
+
+  # Battery-first defaults. Increase wake interval if the battery life is too short.
+  run_duration: 2min
+  sleep_duration: 30min
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  on_boot:
+    priority: 600
+    then:
+      - output.turn_on: bsp_sd_enable
+      - output.turn_on: bsp_battery_enable
+      - delay: 200ms
+      - component.update: battery_voltage
+      - component.update: battery_level
+      - wait_until:
+          condition:
+            api.connected:
+          timeout: 45s
+      - wait_until:
+          condition:
+            lambda: return id(ha_time).now().is_valid();
+          timeout: 30s
+      - delay: 5s
+      - component.update: dashboard_display
+      - delay: 35s
+      - deep_sleep.enter: dashboard_sleep
+
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: arduino
+
+logger:
+  level: INFO
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  fast_connect: true
+  power_save_mode: LIGHT
+  ap:
+    ssid: "E1002 Dashboard"
+    password: !secret fallback_ap_password
+
+captive_portal:
+
+deep_sleep:
+  id: dashboard_sleep
+  run_duration: ${run_duration}
+  sleep_duration: ${sleep_duration}
+  wakeup_pin: GPIO4
+  wakeup_pin_mode: INVERT_WAKEUP
+
+time:
+  - platform: homeassistant
+    id: ha_time
+
+spi:
+  clk_pin: ${spi_clk_pin}
+  mosi_pin: ${spi_mosi_pin}
+
+i2c:
+  scl: GPIO20
+  sda: GPIO19
+
+output:
+  - platform: gpio
+    pin: GPIO6
+    id: onboard_led_output
+    inverted: true
+  - platform: gpio
+    pin: GPIO16
+    id: bsp_sd_enable
+  - platform: gpio
+    pin: GPIO21
+    id: bsp_battery_enable
+
+light:
+  - platform: binary
+    name: "Onboard LED"
+    output: onboard_led_output
+    id: onboard_led
+
+color:
+  - id: color_black
+    red: 0%
+    green: 0%
+    blue: 0%
+  - id: color_white
+    red: 100%
+    green: 100%
+    blue: 100%
+  - id: color_blue
+    red: 0%
+    green: 24%
+    blue: 74%
+  - id: color_red
+    red: 72%
+    green: 4%
+    blue: 10%
+
+font:
+  - file: "gfonts://Roboto Condensed"
+    id: font_label
+    size: 26
+    glyphs: &glyphs " !%\"'.,0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-/:"
+  - file: "gfonts://Roboto Condensed@700"
+    id: font_label_bold
+    size: 28
+    glyphs: *glyphs
+  - file: "gfonts://Roboto Condensed@700"
+    id: font_header
+    size: 40
+    glyphs: *glyphs
+  - file: "gfonts://Roboto Condensed@700"
+    id: font_temp
+    size: 126
+    glyphs: *glyphs
+  - file: "gfonts://Roboto Condensed@700"
+    id: font_count
+    size: 68
+    glyphs: *glyphs
+  - file: "gfonts://Roboto Condensed@700"
+    id: font_quote
+    size: 22
+    glyphs: *glyphs
+  - file: "fonts/materialdesignicons-webfont.ttf"
+    id: font_mdi_weather
+    size: 118
+    glyphs: &mdi_glyphs
+      - "\U000F0590" # weather-sunny
+      - "\U000F0593" # weather-rainy
+      - "\U000F0594" # weather-snowy
+      - "\U000F0595" # weather-partly-cloudy
+      - "\U000F0599" # weather-sunny-alert
+      - "\U000F059D" # weather-windy
+      - "\U000F059F" # weather-cloudy
+      - "\U000F0110" # cart
+      - "\U000F02DC" # home
+      - "\U000F058E" # water-percent
+      - "\U000F0335" # lightning-bolt
+      - "\U000F050F" # thermometer
+      - "\U000F0757" # format-quote-open
+  - file: "fonts/materialdesignicons-webfont.ttf"
+    id: font_mdi_medium
+    size: 44
+    glyphs: *mdi_glyphs
+  - file: "fonts/materialdesignicons-webfont.ttf"
+    id: font_mdi_small
+    size: 28
+    glyphs: *mdi_glyphs
+
+text_sensor:
+  - platform: homeassistant
+    id: weather_condition
+    entity_id: weather.home
+  - platform: homeassistant
+    id: home_status
+    entity_id: sensor.dashboard_home_status
+  - platform: homeassistant
+    id: dashboard_quote
+    entity_id: sensor.dashboard_quote
+
+sensor:
+  - platform: adc
+    pin: GPIO1
+    name: "Battery Voltage"
+    id: battery_voltage
+    update_interval: never
+    attenuation: 12db
+    filters:
+      - multiply: 2.0
+  - platform: template
+    name: "Battery Level"
+    id: battery_level
+    unit_of_measurement: "%"
+    icon: "mdi:battery"
+    device_class: battery
+    state_class: measurement
+    lambda: return id(battery_voltage).state;
+    update_interval: never
+    filters:
+      - calibrate_linear:
+          - 4.15 -> 100.0
+          - 3.96 -> 90.0
+          - 3.91 -> 80.0
+          - 3.85 -> 70.0
+          - 3.80 -> 60.0
+          - 3.75 -> 50.0
+          - 3.68 -> 40.0
+          - 3.58 -> 30.0
+          - 3.49 -> 20.0
+          - 3.41 -> 10.0
+          - 3.30 -> 5.0
+          - 3.27 -> 0.0
+      - clamp:
+          min_value: 0
+          max_value: 100
+  - platform: homeassistant
+    id: outdoor_temperature
+    entity_id: weather.home
+    attribute: temperature
+  - platform: homeassistant
+    id: weather_high_temperature
+    entity_id: sensor.dashboard_weather_high_temperature
+  - platform: homeassistant
+    id: weather_low_temperature
+    entity_id: sensor.dashboard_weather_low_temperature
+  - platform: homeassistant
+    id: orders_today_total
+    entity_id: sensor.orders_today_total
+  - platform: homeassistant
+    id: etsy_orders_today
+    entity_id: sensor.etsy_orders_today
+  - platform: homeassistant
+    id: ebay_orders_today
+    entity_id: sensor.ebay_orders_today
+  - platform: homeassistant
+    id: shopify_orders_today
+    entity_id: sensor.shopify_orders_today
+  - platform: homeassistant
+    id: indoor_humidity
+    entity_id: sensor.bedroom_sensor_humidity
+  - platform: homeassistant
+    id: energy_usage_kw
+    entity_id: sensor.dashboard_energy_usage_kw
+  - platform: homeassistant
+    id: indoor_temperature
+    entity_id: sensor.hue_motion_sensor_1_temperature
+
+button:
+  - platform: template
+    name: "Refresh Dashboard"
+    on_press:
+      - component.update: dashboard_display
+
+binary_sensor:
+  - platform: gpio
+    pin:
+      number: GPIO3
+      mode: INPUT_PULLUP
+      inverted: true
+    id: refresh_button
+    name: "Refresh Button"
+    on_press:
+      then:
+        - light.turn_on: onboard_led
+        - component.update: dashboard_display
+        - delay: 500ms
+        - light.turn_off: onboard_led
+  - platform: gpio
+    pin:
+      number: GPIO5
+      mode: INPUT_PULLUP
+      inverted: true
+    id: spare_button
+    name: "Spare Button"
+
+display:
+  - platform: epaper_spi
+    id: dashboard_display
+    model: ${epaper_model}
+    rotation: 0
+    update_interval: never
+    lambda: |-
+      const int W = it.get_width();
+      const int H = it.get_height();
+      const int margin = 22;
+
+      auto safe_text = [](std::string value, const char *fallback) -> std::string {
+        if (value.empty() || value == "unknown" || value == "unavailable") return std::string(fallback);
+        return value;
+      };
+
+      auto fmt_temp = [](float value, const char *fallback) -> std::string {
+        if (isnan(value)) return std::string(fallback);
+        char buffer[16];
+        snprintf(buffer, sizeof(buffer), "%.0fC", value);
+        return std::string(buffer);
+      };
+
+      auto fmt_decimal_temp = [](float value, const char *fallback) -> std::string {
+        if (isnan(value)) return std::string(fallback);
+        char buffer[16];
+        snprintf(buffer, sizeof(buffer), "%.1fC", value);
+        return std::string(buffer);
+      };
+
+      auto fmt_int = [](float value, const char *fallback) -> std::string {
+        if (isnan(value)) return std::string(fallback);
+        char buffer[16];
+        snprintf(buffer, sizeof(buffer), "%.0f", value);
+        return std::string(buffer);
+      };
+
+      auto fmt_percent = [](float value, const char *fallback) -> std::string {
+        if (isnan(value)) return std::string(fallback);
+        char buffer[16];
+        snprintf(buffer, sizeof(buffer), "%.0f%%", value);
+        return std::string(buffer);
+      };
+
+      auto fmt_kw = [](float value, const char *fallback) -> std::string {
+        if (isnan(value)) return std::string(fallback);
+        char buffer[16];
+        snprintf(buffer, sizeof(buffer), "%.1f kW", value);
+        return std::string(buffer);
+      };
+
+      auto upper = [](std::string value) -> std::string {
+        for (auto &c : value) c = toupper(c);
+        return value;
+      };
+
+      auto clip = [](std::string value, size_t max_len) -> std::string {
+        if (value.length() <= max_len) return value;
+        return value.substr(0, max_len - 3) + "...";
+      };
+
+      auto weather_icon = [](std::string condition) -> const char * {
+        condition = condition.c_str();
+        for (auto &c : condition) c = tolower(c);
+        if (condition.find("rain") != std::string::npos || condition.find("pour") != std::string::npos) return "\U000F0593";
+        if (condition.find("snow") != std::string::npos || condition.find("sleet") != std::string::npos) return "\U000F0594";
+        if (condition.find("wind") != std::string::npos) return "\U000F059D";
+        if (condition.find("cloud") != std::string::npos && condition.find("part") == std::string::npos) return "\U000F059F";
+        if (condition.find("sun") != std::string::npos || condition.find("clear") != std::string::npos) return "\U000F0590";
+        if (condition.find("exception") != std::string::npos) return "\U000F0599";
+        return "\U000F0595";
+      };
+
+      it.fill(id(color_white));
+
+      auto now = id(ha_time).now();
+      std::string date = "WAITING FOR TIME";
+      std::string period = "OFFLINE";
+      if (now.is_valid()) {
+        const char *days[] = {"SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"};
+        const char *months[] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
+        char buffer[40];
+        snprintf(buffer, sizeof(buffer), "%s - %d %s", days[now.day_of_week - 1], now.day_of_month, months[now.month - 1]);
+        date = buffer;
+
+        if (now.hour < 5) period = "OVERNIGHT";
+        else if (now.hour < 12) period = "MORNING";
+        else if (now.hour < 17) period = "AFTERNOON";
+        else if (now.hour < 21) period = "EVENING";
+        else period = "NIGHT";
+      }
+
+      it.printf(margin + 10, 42, id(font_header), id(color_black), TextAlign::BASELINE_LEFT, "%s", clip(date, 20).c_str());
+      it.printf(W - margin - 10, 42, id(font_header), id(color_black), TextAlign::BASELINE_RIGHT, "%s", period.c_str());
+
+      int y1 = 78;
+      int y2 = 250;
+      int y3 = 348;
+      int y4 = 424;
+      it.line(margin, y1, W - margin, y1, id(color_black));
+      it.line(margin, y2, W - margin, y2, id(color_black));
+      it.line(margin, y3, W - margin, y3, id(color_black));
+      it.line(margin, y4, W - margin, y4, id(color_black));
+
+      std::string current_temp = fmt_temp(id(outdoor_temperature).state, "--C");
+      std::string high_temp = fmt_temp(id(weather_high_temperature).state, "--C");
+      std::string low_temp = fmt_temp(id(weather_low_temperature).state, "--C");
+      std::string condition = clip(upper(safe_text(id(weather_condition).state, "WEATHER")), 14);
+
+      it.printf(125, 164, id(font_mdi_weather), id(color_blue), TextAlign::CENTER, "%s", weather_icon(id(weather_condition).state));
+      it.printf(272, 202, id(font_temp), id(color_blue), TextAlign::BASELINE_LEFT, "%s", current_temp.c_str());
+      it.printf(W - 230, 137, id(font_label_bold), id(color_blue), TextAlign::BASELINE_LEFT, "%s", condition.c_str());
+      it.printf(W - 230, 184, id(font_label_bold), id(color_blue), TextAlign::BASELINE_LEFT, "H %s  L %s", high_temp.c_str(), low_temp.c_str());
+
+      // Orders row.
+      int order_top = y2;
+      int order_mid = (y2 + y3) / 2;
+      it.printf(75, order_mid, id(font_mdi_medium), id(color_red), TextAlign::CENTER, "\U000F0110");
+      it.printf(125, order_mid + 10, id(font_label_bold), id(color_red), TextAlign::BASELINE_LEFT, "ORDERS");
+
+      int col1 = 300;
+      int col2 = 455;
+      int col3 = 610;
+      it.line(col1, y2 + 12, col1, y3 - 12, id(color_black));
+      it.line(col2, y2 + 12, col2, y3 - 12, id(color_black));
+      it.line(col3, y2 + 12, col3, y3 - 12, id(color_black));
+      it.printf(375, y2 + 32, id(font_label_bold), id(color_red), TextAlign::CENTER, "ETSY");
+      it.printf(375, y3 - 8, id(font_count), id(color_red), TextAlign::BASELINE_CENTER, "%s", fmt_int(id(etsy_orders_today).state, "--").c_str());
+      it.printf(532, y2 + 32, id(font_label_bold), id(color_red), TextAlign::CENTER, "EBAY");
+      it.printf(532, y3 - 8, id(font_count), id(color_red), TextAlign::BASELINE_CENTER, "%s", fmt_int(id(ebay_orders_today).state, "--").c_str());
+      it.printf(690, y2 + 32, id(font_label_bold), id(color_red), TextAlign::CENTER, "SHOPIFY");
+      it.printf(690, y3 - 8, id(font_count), id(color_red), TextAlign::BASELINE_CENTER, "%s", fmt_int(id(shopify_orders_today).state, "--").c_str());
+
+      // Home metrics row.
+      int metric_y = y3 + 38;
+      int home_cx = 160;
+      int humidity_cx = 377;
+      int energy_cx = 532;
+      int indoor_cx = 694;
+      it.line(300, y3 + 12, 300, y4 - 12, id(color_black));
+      it.line(455, y3 + 12, 455, y4 - 12, id(color_black));
+      it.line(610, y3 + 12, 610, y4 - 12, id(color_black));
+
+      it.printf(home_cx - 70, y3 + 38, id(font_mdi_small), id(color_black), TextAlign::CENTER, "\U000F02DC");
+      it.printf(home_cx, y3 + 41, id(font_label_bold), id(color_black), TextAlign::CENTER, "%s", clip(upper(safe_text(id(home_status).state, "STATUS")), 12).c_str());
+
+      it.printf(humidity_cx, y3 + 28, id(font_mdi_small), id(color_black), TextAlign::CENTER, "\U000F058E");
+      it.printf(humidity_cx, y3 + 58, id(font_label_bold), id(color_black), TextAlign::CENTER, "%s", fmt_percent(id(indoor_humidity).state, "--%").c_str());
+
+      it.printf(energy_cx, y3 + 28, id(font_mdi_small), id(color_black), TextAlign::CENTER, "\U000F0335");
+      it.printf(energy_cx, y3 + 58, id(font_label_bold), id(color_black), TextAlign::CENTER, "%s", fmt_kw(id(energy_usage_kw).state, "-- kW").c_str());
+
+      it.printf(indoor_cx, y3 + 28, id(font_mdi_small), id(color_black), TextAlign::CENTER, "\U000F050F");
+      it.printf(indoor_cx, y3 + 58, id(font_label_bold), id(color_black), TextAlign::CENTER, "%s", fmt_decimal_temp(id(indoor_temperature).state, "--.-C").c_str());
+
+      std::string quote = clip(safe_text(id(dashboard_quote).state, "Focus on progress, not perfection."), 52);
+      it.printf(45, H - 25, id(font_mdi_small), id(color_black), TextAlign::CENTER, "\U000F0757");
+      it.printf(76, H - 22, id(font_quote), id(color_black), TextAlign::BASELINE_LEFT, "%s", quote.c_str());
