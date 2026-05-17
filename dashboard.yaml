@@ -139,7 +139,7 @@ font:
     glyphs: *glyphs
   - file: "gfonts://Roboto Condensed@700"
     id: font_count
-    size: 68
+    size: 62
     glyphs: *glyphs
   - file: "gfonts://Roboto Condensed@700"
     id: font_quote
