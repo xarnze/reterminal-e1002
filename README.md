@@ -51,7 +51,7 @@ The ESPHome file currently expects these placeholder entities:
 ```yaml
 weather.home
 sensor.dashboard_home_status
-sensor.dashboard_quote
+text.dashboard_quote
 sensor.dashboard_weather_high_temperature
 sensor.dashboard_weather_low_temperature
 sensor.orders_today_total

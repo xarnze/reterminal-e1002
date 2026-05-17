@@ -115,12 +115,16 @@ color:
     red: 72%
     green: 4%
     blue: 10%
+  - id: color_green
+    red: 0%
+    green: 100%
+    blue: 0%
 
 font:
   - file: "gfonts://Roboto Condensed"
     id: font_label
     size: 26
-    glyphs: &glyphs " !%\"'.,0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-/:"
+    glyphs: &glyphs " !%\"'(),.;?0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-/:"
   - file: "gfonts://Roboto Condensed@700"
     id: font_label_bold
     size: 28
@@ -139,21 +143,26 @@ font:
     glyphs: *glyphs
   - file: "gfonts://Roboto Condensed@700"
     id: font_quote
-    size: 22
+    size: 18
     glyphs: *glyphs
   - file: "fonts/materialdesignicons-webfont.ttf"
     id: font_mdi_weather
     size: 118
     glyphs: &mdi_glyphs
-      - "\U000F0590" # weather-sunny
-      - "\U000F0593" # weather-rainy
-      - "\U000F0594" # weather-snowy
+      - "\U000F0599" # weather-sunny
+      - "\U000F0597" # weather-rainy
+      - "\U000F0598" # weather-snowy
       - "\U000F0595" # weather-partly-cloudy
-      - "\U000F0599" # weather-sunny-alert
+      - "\U000F0591" # weather-fog
+      - "\U000F0F37" # weather-sunny-alert
       - "\U000F059D" # weather-windy
-      - "\U000F059F" # weather-cloudy
+      - "\U000F0590" # weather-cloudy
+      - "\U000F0593" # weather-lightning
+      - "\U000F067E" # weather-lightning-rainy
+      - "\U000F0592" # weather-hail
+      - "\U000F0594" # weather-night
+      - "\U000F067F" # weather-snowy-rainy
       - "\U000F0110" # cart
-      - "\U000F02DC" # home
       - "\U000F058E" # water-percent
       - "\U000F0335" # lightning-bolt
       - "\U000F050F" # thermometer
@@ -172,11 +181,8 @@ text_sensor:
     id: weather_condition
     entity_id: weather.home
   - platform: homeassistant
-    id: home_status
-    entity_id: sensor.dashboard_home_status
-  - platform: homeassistant
     id: dashboard_quote
-    entity_id: sensor.dashboard_quote
+    entity_id: text.reterminal_quote
 
 sensor:
   - platform: adc
@@ -219,10 +225,10 @@ sensor:
     attribute: temperature
   - platform: homeassistant
     id: weather_high_temperature
-    entity_id: sensor.dashboard_weather_high_temperature
+    entity_id: sensor.reterminal_temp_high
   - platform: homeassistant
     id: weather_low_temperature
-    entity_id: sensor.dashboard_weather_low_temperature
+    entity_id: sensor.reterminal_temp_low
   - platform: homeassistant
     id: orders_today_total
     entity_id: sensor.orders_today_total
@@ -234,7 +240,7 @@ sensor:
     entity_id: sensor.ebay_orders_today
   - platform: homeassistant
     id: shopify_orders_today
-    entity_id: sensor.shopify_orders_today
+    entity_id: sensor.reterminal_shopify
   - platform: homeassistant
     id: indoor_humidity
     entity_id: sensor.bedroom_sensor_humidity
@@ -334,15 +340,88 @@ display:
         return value.substr(0, max_len - 3) + "...";
       };
 
+      auto wrap_text = [](const std::string &value, size_t max_line_len, size_t max_lines) -> std::vector<std::string> {
+        std::vector<std::string> lines;
+        if (value.empty()) return lines;
+
+        std::string line;
+        std::string word;
+
+        auto push_line = [&](std::string next_line = "") {
+          if (!line.empty()) lines.push_back(line);
+          line = next_line;
+        };
+
+        auto append_word = [&]() {
+          if (word.empty()) return;
+
+          std::string candidate = line.empty() ? word : line + " " + word;
+          if (candidate.length() <= max_line_len) {
+            line = candidate;
+          } else {
+            push_line(word);
+          }
+          word.clear();
+        };
+
+        for (char c : value) {
+          if (c == ' ' || c == '\n' || c == '\t') {
+            append_word();
+            if (c == '\n') push_line();
+            if (lines.size() >= max_lines) break;
+          } else {
+            word += c;
+          }
+        }
+
+        if (lines.size() < max_lines) append_word();
+        if (lines.size() < max_lines && !line.empty()) lines.push_back(line);
+
+        if (lines.size() > max_lines) lines.resize(max_lines);
+        if (lines.size() == max_lines) {
+          bool truncated = false;
+          for (char c : value) {
+            if (c == '\n') continue;
+          }
+          if (!word.empty()) truncated = true;
+          if (truncated && !lines.back().empty()) {
+            if (lines.back().length() > 3) lines.back() = lines.back().substr(0, lines.back().length() - 3) + "...";
+            else lines.back() += "...";
+          }
+        }
+
+        return lines;
+      };
+
       auto weather_icon = [](std::string condition) -> const char * {
-        condition = condition.c_str();
         for (auto &c : condition) c = tolower(c);
-        if (condition.find("rain") != std::string::npos || condition.find("pour") != std::string::npos) return "\U000F0593";
-        if (condition.find("snow") != std::string::npos || condition.find("sleet") != std::string::npos) return "\U000F0594";
+
+        if (condition == "clear-night") return "\U000F0594";
+        if (condition == "sunny" || condition == "clear") return "\U000F0599";
+        if (condition == "partlycloudy" || condition == "partly-cloudy") return "\U000F0595";
+        if (condition == "cloudy" || condition == "overcast") return "\U000F0590";
+        if (condition == "fog" || condition == "mist" || condition == "hazy") return "\U000F0591";
+        if (condition == "windy" || condition == "breezy") return "\U000F059D";
+        if (condition == "windy-variant") return "\U000F0595";
+        if (condition == "rainy" || condition == "pouring") return condition == "pouring" ? "\U000F0596" : "\U000F0597";
+        if (condition == "snowy") return "\U000F0598";
+        if (condition == "snowy-rainy") return "\U000F067F";
+        if (condition == "hail") return "\U000F0592";
+        if (condition == "lightning") return "\U000F0593";
+        if (condition == "lightning-rainy") return "\U000F067E";
+        if (condition == "exceptional") return "\U000F0F37";
+
+        if (condition.find("lightning") != std::string::npos) return "\U000F067E";
+        if (condition.find("hail") != std::string::npos) return "\U000F0592";
+        if (condition.find("fog") != std::string::npos || condition.find("mist") != std::string::npos || condition.find("haze") != std::string::npos) return "\U000F0591";
+        if (condition.find("pour") != std::string::npos) return "\U000F0596";
+        if (condition.find("rain") != std::string::npos) return "\U000F0597";
+        if (condition.find("snow") != std::string::npos || condition.find("sleet") != std::string::npos) return "\U000F0598";
         if (condition.find("wind") != std::string::npos) return "\U000F059D";
-        if (condition.find("cloud") != std::string::npos && condition.find("part") == std::string::npos) return "\U000F059F";
-        if (condition.find("sun") != std::string::npos || condition.find("clear") != std::string::npos) return "\U000F0590";
-        if (condition.find("exception") != std::string::npos) return "\U000F0599";
+        if (condition.find("cloud") != std::string::npos && condition.find("part") == std::string::npos) return "\U000F0590";
+        if (condition.find("part") != std::string::npos && condition.find("cloud") != std::string::npos) return "\U000F0595";
+        if (condition.find("sun") != std::string::npos || condition.find("clear") != std::string::npos) return "\U000F0599";
+        if (condition.find("exception") != std::string::npos) return "\U000F0F37";
         return "\U000F0595";
       };
 
@@ -371,11 +450,10 @@ display:
       int y1 = 78;
       int y2 = 250;
       int y3 = 348;
-      int y4 = 424;
+      int y4 = 375;
       it.line(margin, y1, W - margin, y1, id(color_black));
       it.line(margin, y2, W - margin, y2, id(color_black));
       it.line(margin, y3, W - margin, y3, id(color_black));
-      it.line(margin, y4, W - margin, y4, id(color_black));
 
       std::string current_temp = fmt_temp(id(outdoor_temperature).state, "--C");
       std::string high_temp = fmt_temp(id(weather_high_temperature).state, "--C");
@@ -390,8 +468,8 @@ display:
       // Orders row.
       int order_top = y2;
       int order_mid = (y2 + y3) / 2;
-      it.printf(75, order_mid, id(font_mdi_medium), id(color_red), TextAlign::CENTER, "\U000F0110");
-      it.printf(125, order_mid + 10, id(font_label_bold), id(color_red), TextAlign::BASELINE_LEFT, "ORDERS");
+      it.printf(75, order_mid, id(font_mdi_medium), id(color_green), TextAlign::CENTER, "\U000F0110");
+      it.printf(125, order_mid + 10, id(font_label_bold), id(color_green), TextAlign::BASELINE_LEFT, "ORDERS");
 
       int col1 = 300;
       int col2 = 455;
@@ -399,35 +477,17 @@ display:
       it.line(col1, y2 + 12, col1, y3 - 12, id(color_black));
       it.line(col2, y2 + 12, col2, y3 - 12, id(color_black));
       it.line(col3, y2 + 12, col3, y3 - 12, id(color_black));
-      it.printf(375, y2 + 32, id(font_label_bold), id(color_red), TextAlign::CENTER, "ETSY");
-      it.printf(375, y3 - 8, id(font_count), id(color_red), TextAlign::BASELINE_CENTER, "%s", fmt_int(id(etsy_orders_today).state, "--").c_str());
-      it.printf(532, y2 + 32, id(font_label_bold), id(color_red), TextAlign::CENTER, "EBAY");
-      it.printf(532, y3 - 8, id(font_count), id(color_red), TextAlign::BASELINE_CENTER, "%s", fmt_int(id(ebay_orders_today).state, "--").c_str());
-      it.printf(690, y2 + 32, id(font_label_bold), id(color_red), TextAlign::CENTER, "SHOPIFY");
-      it.printf(690, y3 - 8, id(font_count), id(color_red), TextAlign::BASELINE_CENTER, "%s", fmt_int(id(shopify_orders_today).state, "--").c_str());
+      it.printf(375, y2 + 32, id(font_label_bold), id(color_green), TextAlign::CENTER, "ETSY");
+      it.printf(375, y3 - 8, id(font_count), id(color_green), TextAlign::BASELINE_CENTER, "%s", fmt_int(id(etsy_orders_today).state, "--").c_str());
+      it.printf(532, y2 + 32, id(font_label_bold), id(color_green), TextAlign::CENTER, "EBAY");
+      it.printf(532, y3 - 8, id(font_count), id(color_green), TextAlign::BASELINE_CENTER, "%s", fmt_int(id(ebay_orders_today).state, "--").c_str());
+      it.printf(690, y2 + 32, id(font_label_bold), id(color_green), TextAlign::CENTER, "SHOPIFY");
+      it.printf(690, y3 - 8, id(font_count), id(color_green), TextAlign::BASELINE_CENTER, "%s", fmt_int(id(shopify_orders_today).state, "--").c_str());
 
-      // Home metrics row.
-      int metric_y = y3 + 38;
-      int home_cx = 160;
-      int humidity_cx = 377;
-      int energy_cx = 532;
-      int indoor_cx = 694;
-      it.line(300, y3 + 12, 300, y4 - 12, id(color_black));
-      it.line(455, y3 + 12, 455, y4 - 12, id(color_black));
-      it.line(610, y3 + 12, 610, y4 - 12, id(color_black));
-
-      it.printf(home_cx - 70, y3 + 38, id(font_mdi_small), id(color_black), TextAlign::CENTER, "\U000F02DC");
-      it.printf(home_cx, y3 + 41, id(font_label_bold), id(color_black), TextAlign::CENTER, "%s", clip(upper(safe_text(id(home_status).state, "STATUS")), 12).c_str());
-
-      it.printf(humidity_cx, y3 + 28, id(font_mdi_small), id(color_black), TextAlign::CENTER, "\U000F058E");
-      it.printf(humidity_cx, y3 + 58, id(font_label_bold), id(color_black), TextAlign::CENTER, "%s", fmt_percent(id(indoor_humidity).state, "--%").c_str());
-
-      it.printf(energy_cx, y3 + 28, id(font_mdi_small), id(color_black), TextAlign::CENTER, "\U000F0335");
-      it.printf(energy_cx, y3 + 58, id(font_label_bold), id(color_black), TextAlign::CENTER, "%s", fmt_kw(id(energy_usage_kw).state, "-- kW").c_str());
-
-      it.printf(indoor_cx, y3 + 28, id(font_mdi_small), id(color_black), TextAlign::CENTER, "\U000F050F");
-      it.printf(indoor_cx, y3 + 58, id(font_label_bold), id(color_black), TextAlign::CENTER, "%s", fmt_decimal_temp(id(indoor_temperature).state, "--.-C").c_str());
-
-      std::string quote = clip(safe_text(id(dashboard_quote).state, "Focus on progress, not perfection."), 52);
-      it.printf(45, H - 25, id(font_mdi_small), id(color_black), TextAlign::CENTER, "\U000F0757");
-      it.printf(76, H - 22, id(font_quote), id(color_black), TextAlign::BASELINE_LEFT, "%s", quote.c_str());
+      auto quote_lines = wrap_text(safe_text(id(dashboard_quote).state, "Focus on progress, not perfection."), 96, 3);
+      it.printf(45, y4 + 42, id(font_mdi_small), id(color_black), TextAlign::CENTER, "\U000F0757");
+      int quote_y = y4 + 34;
+      for (const auto &line : quote_lines) {
+        it.printf(76, quote_y, id(font_quote), id(color_black), TextAlign::TOP_LEFT, "%s", line.c_str());
+        quote_y += 24;
+      }
